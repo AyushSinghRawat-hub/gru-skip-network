@@ -1,8 +1,6 @@
 # GRU with Skip Connections
 
 A custom GRU-based sequence model with skip connections, implemented from first principles in PyTorch.
-Built as part of the Trinetra Labs Machine Learning Engineer assignment.
-
 
 ---
 
@@ -49,7 +47,7 @@ CustomGRUCell                         skip  (batch, 64)
   reset gate r  = σ(W_ir·x + W_hr·h)      │
   update gate z = σ(W_iz·x + W_hz·h)      │
   candidate  ñ = tanh(W_in·x + r·W_hn·h)  │
-  h_new = (1-z)·h + z·ñ                   │
+  h_new = (1-z)·ñ + z·h                   │
     │                                     │
     └──────────────┬──────────────────────┘
                    │  element-wise addition
@@ -87,8 +85,8 @@ z_t = σ( W_iz · x_t  +  W_hz · h_{t-1} )
 ```
 Output ∈ (0, 1).
 Controls the blend between old memory and new candidate.
-- `z ≈ 0` → keep old hidden state almost unchanged
-- `z ≈ 1` → aggressively replace with new candidate
+- `z ≈ 1` → keep old hidden state almost unchanged
+- `z ≈ 0` → replace it with the new candidate
 
 ### Candidate hidden state
 ```
@@ -119,8 +117,8 @@ Compare to a vanilla RNN:
 h_t = tanh(W·h_{t-1} + U·x_t)
 ∂h_t/∂h_{t-1} = diag(tanh'(·)) · W
 ```
-The `tanh'` factor maxes out at 0.25 and is near 0 at saturation.
-Chained T times via BPTT, this product shrinks exponentially → vanishing gradient.
+The `tanh'` factor is at most 1 and is near 0 at saturation.
+Chained T times via BPTT, this product usually shrinks exponentially → vanishing gradient.
 
 ---
 
@@ -227,7 +225,7 @@ Prevents data leakage from future samples into training statistics.
 | Parameters | ~25% fewer | More |
 | Training speed | Faster | Slower |
 | Memory mechanism | Interpolation via update gate | Additive cell state updates |
-| Gradient highway | `(1-z)·h_{t-1}` factor | Additive `C_t = f·C_{t-1} + i·g` |
+| Gradient highway | `z·h_{t-1}` factor | Additive `C_t = f·C_{t-1} + i·g` |
 | Performance | Comparable on most tasks | Sometimes better on very long sequences |
 | Chosen here | ✓ | — |
 
@@ -243,12 +241,7 @@ GRU achieves comparable results by merging the forget and input gates into a sin
 
 Both models trained with identical hyperparameters and seeds. Only the skip branch differs.
 
-| Model | Final Val MSE | Epochs to val < 0.01 |
-|---|---|---|
-| GRU + Skip (main) | *(fill after run)* | *(fill after run)* |
-| GRU only (baseline) | *(fill after run)* | *(fill after run)* |
-
-Run `python train.py --ablation` to populate this table.
+The numbers are in [Results](#results). Run `python train.py --ablation` to reproduce them.
 The plot `results/ablation_comparison.png` shows the two validation curves overlaid.
 
 ---
@@ -292,7 +285,10 @@ very long sequences where O(T²) attention cost is prohibitive, and resource-con
 | GRU + Skip (main) | 0.00710 | **4** |
 | GRU only (baseline) | 0.00698 | 3 |
 
-**Honest interpretation of the ablation:** Both models converge rapidly on this single-frequency task. The skip connection is architecturally most impactful for deeper stacked GRUs or longer sequences (>100 steps) where BPTT gradient decay is severe. For a shallow single-layer GRU on a clean short-period signal, the improvement is modest — the GRU update gate's gradient highway is already sufficient. The value of the skip connection scales with depth and sequence length.
+**What the ablation shows:** the skip connection did not help on this task. The plain GRU was slightly better (0.00698 against
+0.00710) and got below 0.01 one epoch sooner. The gap is small and comes from a single seed, so it doesn't prove that the skip
+connection hurts either. With one layer, 50 steps and a clean periodic signal, the GRU's update gate already carries the
+gradient well enough. Skip connections may help more in deeper stacks or on longer sequences, which this project doesn't test.
 
 **Gradient norms after training:** all 18 parameter tensors report non-zero gradients (range 1e-3 to 0.09), confirming no vanishing gradient pathology — the skip branch and GRU update gate together maintain healthy gradient flow throughout the network.
 
@@ -342,10 +338,10 @@ gru-skip-network/
 ├── requirements.txt  torch, numpy, matplotlib, scikit-learn
 ├── README.md         This file
 └── results/
-    ├── best_model.pth               Best GRU+Skip checkpoint
-    ├── best_model_history.pt        Training/validation loss history
-    ├── best_model_no_skip.pth       Ablation baseline checkpoint
-    ├── norm_stats.pt                Normalisation mean/std
+    ├── best_model.pth               Best GRU+Skip checkpoint (created by training)
+    ├── best_model_history.pt        Training/validation loss history (created by training)
+    ├── best_model_no_skip.pth       Ablation baseline checkpoint (created by training)
+    ├── norm_stats.pt                Normalisation mean/std (created by training)
     ├── loss_curve.png               Train vs val MSE plot
     ├── predictions.png              Predicted vs actual on test set
     └── ablation_comparison.png      GRU+Skip vs GRU-only validation curves
